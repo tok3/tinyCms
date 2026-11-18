@@ -352,6 +352,28 @@ it('can preview a recurring run without creating claims invoices or emails', fun
             ->count())->toBe(0);
 });
 
+it('shows the effective agency recipient in a recurring invoice preview', function () {
+    Carbon::setTestNow('2026-10-01 10:00:00');
+    bindLightweightInvoiceService(0);
+
+    $agencyId = DB::table('companies')->insertGetId([
+        'name' => 'Billing Agency',
+        'email' => 'billing@agency.test',
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+    $contract = makeBillingFallbackContract();
+    DB::table('companies')->where('id', $contract->contractable_id)->update([
+        'agency_company_id' => $agencyId,
+        'billing_via_agency' => true,
+    ]);
+    createBillingInvoice($contract, '2026-09-01');
+
+    $this->artisan('app:generate-recurring-invoices', ['--dry-run' => true])
+        ->expectsOutputToContain('Empfänger Billing Agency <billing@agency.test>')
+        ->assertExitCode(0);
+});
+
 it('can preview invoices due on a future date without mutating billing data', function () {
     Carbon::setTestNow('2026-11-12 10:00:00');
     bindLightweightInvoiceService(0);

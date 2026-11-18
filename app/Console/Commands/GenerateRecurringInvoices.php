@@ -168,6 +168,9 @@ class GenerateRecurringInvoices extends Command
                     $agencyCompany = $company instanceof \App\Models\Company
                         ? $company->loadMissing('agency')->agencyBillingDiscountSource()
                         : null;
+                    $billingCompany = $company instanceof \App\Models\Company && $company->billsViaAgency()
+                        ? $agencyCompany
+                        : $company;
                     $snapshotMeta = is_array($snapshot['meta'] ?? null) ? $snapshot['meta'] : [];
                     $snapshotHasAgencyDiscount = (float) ($snapshotMeta['agency_percent'] ?? 0) > 0;
                     $agencyPct = (float) ($agencyCompany?->agency_discount_percent ?? 0);
@@ -223,7 +226,13 @@ class GenerateRecurringInvoices extends Command
                             $nextIssueDate->toDateString(),
                             $totalNet,
                             $totalGross,
-                            $company->email ?? 'nicht hinterlegt'
+                            $billingCompany
+                                ? sprintf(
+                                    '%s <%s>',
+                                    $billingCompany->name ?? 'Unbekannter Rechnungsempfänger',
+                                    $billingCompany->email ?? 'E-Mail nicht hinterlegt'
+                                )
+                                : 'nicht hinterlegt'
                         ));
 
                         return null;
