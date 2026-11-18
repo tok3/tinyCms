@@ -13,6 +13,7 @@ use App\Models\Product;
 use App\Models\TemporaryUserData;
 use App\Models\User;
 use App\Services\InvoiceService;
+use App\Services\TrialCompanySlugService;
 use Carbon\Carbon;
 use GuzzleHttp\Client;
 use Illuminate\Http\Request;
@@ -141,7 +142,8 @@ class MolliePaymentController extends Controller
             ? Company::find($metadata->acting_company_id)
             : $company;
 
-        if ($payment->sequenceType === 'first') {
+        $awaitingTrialSlugPayment = isset($metadata->trial_slug_rename) && $payment->status !== 'paid';
+        if ($payment->sequenceType === 'first' && ! $awaitingTrialSlugPayment) {
             $mandates = $this->getMandates($customerId);
 
             $hasValidMandate = collect($mandates['_embedded']['mandates'] ?? [])->contains('status', 'valid');
@@ -211,6 +213,11 @@ class MolliePaymentController extends Controller
                     : ['items' => [], 'total_net' => 0.0, 'meta' => ['captured_at' => now()->toDateTimeString()]];
 
                 $additionalData['pricing_snapshot'] = $pricingSnapshot;
+
+                // Consent travels with the payment, not the browser session or a redirect.
+                if ($payment->status === 'paid' && isset($metadata->trial_slug_rename)) {
+                    $additionalData['trial_slug_rename'] = (array) $metadata->trial_slug_rename;
+                }
 
                 $this->createContract($company, $product, $subscription, $startDate, $additionalData, $interval);
 
@@ -297,7 +304,10 @@ class MolliePaymentController extends Controller
             'end_date' => now()->addDays($product->trial_period_days)->addMonths($product->lz ?? 24),
         ]);
 
-        $contract->save();
+        \Illuminate\Support\Facades\DB::transaction(function () use ($contract) {
+            $contract->save();
+            app(TrialCompanySlugService::class)->apply($contract);
+        });
         $this->contractID = $contract->id;
 
         return $contract;

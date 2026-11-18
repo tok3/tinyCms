@@ -40,6 +40,26 @@
 
                 <input type="hidden" name="firstContract" value="1">
                 <input type="hidden" name="user[email]" value="{{ $checkoutUserEmail }}">
+                @if(app(\App\Services\TrialCompanySlugService::class)->canOffer($company))
+                    <input type="hidden" name="rename_trial_slug" value="0">
+                    <div class="form-check mb-4">
+                        <input class="form-check-input" type="checkbox" id="rename-trial-slug"
+                               name="rename_trial_slug" value="1" @checked(old('rename_trial_slug', '1') === '1')
+                               aria-describedby="rename-trial-slug-help">
+                        <label class="form-check-label" for="rename-trial-slug">
+                            Meine bisherige Trial-Webadresse einmalig an den Firmennamen anpassen.
+                        </label>
+                        <small class="d-block mt-1" id="rename-trial-slug-help">
+                            Bisheriger Adressbestandteil: <strong>{{ $company->slug }}</strong>.
+                            Die neue Adresse wird beim Vertragsabschluss aus Ihrem Firmennamen gebildet.
+                            Bereits verwendete Links und QR-Codes mit der bisherigen Adresse funktionieren danach nicht mehr.
+                            Die Widget-Einbindung bleibt bestehen.
+                        </small>
+                        @error('rename_trial_slug')
+                            <div class="text-danger">{{ $message }}</div>
+                        @enderror
+                    </div>
+                @endif
                 <fieldset>
 
                     <div class="row" style="font-size: 16px;">

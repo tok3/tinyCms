@@ -6,6 +6,7 @@ use App\Filament\Resources\Shared\CompanyResource\Pages\ListCompanies;
 use App\Http\Middleware\PreventRequestsDuringMaintenance;
 use App\Models\MollieCustomer;
 use App\Services\InvoiceService;
+use App\Services\TrialCompanySlugService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use App\Models\Product;
@@ -39,6 +40,7 @@ class CheckoutController extends MolliePaymentController
     public function preparePayment(Request $request)
     {
         $request->validate([
+            'rename_trial_slug' => ['sometimes', 'boolean'],
             'user.email' => [
                 'required',
                 'string',
@@ -70,7 +72,7 @@ class CheckoutController extends MolliePaymentController
      */
     private function firstPayment(Request $request)
     {
-
+        $trialSlugChange = app(TrialCompanySlugService::class)->requestedChange($request);
 
         $selection = $request->input('product_selection');       // z.B. "3:annual"
         if (!$selection || !str_contains($selection, ':'))
@@ -89,20 +91,26 @@ class CheckoutController extends MolliePaymentController
         $couponCode = $request->input('coupon_code') ?? '0';
 
         $user = \Auth::user();
+        $company = $user?->companies()
+            ->when($request->input('company_id'), fn ($query, $id) => $query->whereKey($id))
+            ->first();
+        if ($user && $request->filled('company_id') && ! $company) {
+            abort(403, 'Kein Zugriff auf diesen Mandanten.');
+        }
 
 
-        if ($user && $user->companies->isNotEmpty() && $user->companies[0]->mollieCustomer)
+        if ($company?->mollieCustomer)
         {
 
             if ($request->input('company'))
             {
-                Company::where('id', $request->input('company_id'))->update($request->input('company'));
+                $company->update($request->input('company'));
 
             }
             // User hat bereits eine Company und damit eine Mollie Customer ID
-            $molieCostomer = $user->companies[0]->mollieCustomer;
+            $molieCostomer = $company->mollieCustomer;
             $customerID = $molieCostomer->mollie_customer_id;
-            $billingEmail = $user->companies[0]->email;
+            $billingEmail = $company->email;
 
 
         }
@@ -128,7 +136,6 @@ class CheckoutController extends MolliePaymentController
 
                 // --- Company Update ---
                 $companyData = $request->input('company', []);
-                $company = auth()->user()->companies()->first(); // oder dein Mechanismus
 
                 if ($company && !empty($companyData))
                 {
@@ -192,7 +199,7 @@ class CheckoutController extends MolliePaymentController
                     \App\Helpers\CompanyHelper::setCurrentCompany($tenant);
                 }
 
-                $company = \App\Helpers\CompanyHelper::currentCompany() ?? auth()->user()->companies->first();
+                $company ??= \App\Helpers\CompanyHelper::currentCompany() ?? auth()->user()->companies->first();
 
 
                 if (!$company)
@@ -208,6 +215,9 @@ class CheckoutController extends MolliePaymentController
 
             //$company = Company::where('id', 264)->first();
             $additionalData = [];
+            if ($trialSlugChange !== null) {
+                $additionalData['trial_slug_rename'] = $trialSlugChange;
+            }
 
             if ($couponCode)
             {
@@ -281,6 +291,10 @@ class CheckoutController extends MolliePaymentController
             "company_id" => $request->input('company_id') ?? '0',
             "acting_company_id" => $agencyCompany?->id,
         ];
+
+        if ($trialSlugChange !== null) {
+            $metadata['trial_slug_rename'] = $trialSlugChange;
+        }
 
         if ($couponCode)
         {
