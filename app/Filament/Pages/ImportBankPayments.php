@@ -9,6 +9,8 @@ use League\Csv\Writer;
 use App\Models\Invoice;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Carbon\Carbon;
 
 class ImportBankPayments extends Page
@@ -21,17 +23,25 @@ class ImportBankPayments extends Page
     protected static string $view = 'filament.pages.import-bank-payments';
     protected static bool $shouldRegisterNavigation = false;
 
+    public const REMAINDER_DIRECTORY = 'bank-payment-remainders';
+
     public $csvFile;
+
+    public static function canAccess(): bool
+    {
+        return auth()->user()?->isAdmin() === true;
+    }
 
     public function uploadCsv()
     {
+        abort_unless(static::canAccess(), 403);
         $this->validate([
             'csvFile' => 'required|mimes:csv,txt|max:20480',
         ]);
 
-        $path = $this->csvFile->storeAs('temp', 'bank_statement_' . now()->format('Ymd_His') . '.csv');
+        $path = $this->csvFile->storeAs('temp', 'bank_statement_' . Str::uuid() . '.csv', 'local');
 
-        $result = $this->processCsv(storage_path('app/' . $path));
+        $result = $this->processCsv(Storage::disk('local')->path($path));
         $matches = $result['matches'];
         $originalRecords = $result['original_records'];
 
@@ -49,6 +59,8 @@ class ImportBankPayments extends Page
 
     public function confirmPayments(Request $request)
     {
+        abort_unless(static::canAccess(), 403);
+
         $matches = session('payment_matches', []);
         $originalRecords = session('original_csv_records', []);
         $uploadedPath = session('uploaded_csv_path');
@@ -122,7 +134,7 @@ class ImportBankPayments extends Page
         }
 
         // Rest-CSV erzeugen
-        $restMessage = 'Alles verarbeitet – kein Rest.';
+        $remainderUrl = null;
 
         if (!empty($unprocessedRows)) {
             $writer = Writer::createFromString('');
@@ -134,24 +146,57 @@ class ImportBankPayments extends Page
             // Daten
             $writer->insertAll($unprocessedRows);
 
-            $filename = 'rest_zahlungen_' . now()->format('Y-m-d_His') . '.csv';
-            Storage::put('public/' . $filename, $writer->toString());
+            $token = (string) Str::uuid();
+            $disk = Storage::disk('local');
+            $path = self::REMAINDER_DIRECTORY . '/' . $token . '.csv';
 
-            $downloadUrl = Storage::url($filename);
+            if (! $disk->put($path, $writer->toString(), 'private')) {
+                return redirect()->route('filament.admin.pages.import-bank-payments')
+                    ->with('error', 'Die Rest-CSV konnte nicht gespeichert werden. Prüfen Sie den Buchungsstand vor einem erneuten Versuch.');
+            }
 
-            $restMessage = '<a href="' . $downloadUrl . '" target="_blank" class="font-bold underline text-blue-600">Rest-CSV herunterladen</a> (' . count($unprocessedRows) . ' Zeilen)';
+            $request->session()->put('bank-payment-remainder.' . $token, [
+                'user' => (string) $request->user()->getAuthIdentifier(),
+                'expires' => now()->addMinutes(15)->timestamp,
+            ]);
+            $remainderUrl = route('filament.admin.pages.import-bank-payments.download', ['token' => $token]);
         }
 
         // Session aufräumen – wichtig gegen Back-Button-Probleme
         session()->forget(['payment_matches', 'original_csv_records', 'uploaded_csv_path']);
-        if ($uploadedPath && Storage::exists($uploadedPath)) {
-            Storage::delete($uploadedPath);
+        if ($uploadedPath && Storage::disk('local')->exists($uploadedPath)) {
+            Storage::disk('local')->delete($uploadedPath);
         }
 
         // Zurück mit Erfolgsmeldung
         return redirect()->route('filament.admin.pages.import-bank-payments')
-            ->with('success_message', "$processedCount Rechnung" . ($processedCount == 1 ? '' : 'en') . " als bezahlt markiert. $restMessage");
+            ->with('success_message', "$processedCount Rechnung" . ($processedCount == 1 ? '' : 'en') . ' als bezahlt markiert.')
+            ->with('bank_payment_remainder_url', $remainderUrl)
+            ->with('bank_payment_remainder_count', count($unprocessedRows));
     }
+    public function downloadRemainder(Request $request, string $token): BinaryFileResponse
+    {
+        abort_unless(static::canAccess(), 403);
+        abort_if($request->isMethod('HEAD'), response('', 405, ['Allow' => 'GET']));
+
+        $key = 'bank-payment-remainder.' . $token;
+        $grant = $request->session()->get($key);
+        abort_unless(is_array($grant)
+            && $grant['user'] === (string) $request->user()->getAuthIdentifier()
+            && $grant['expires'] > now()->timestamp, response('', 404));
+
+        $disk = Storage::disk('local');
+        $path = self::REMAINDER_DIRECTORY . '/' . $token . '.csv';
+        abort_unless($disk->exists($path), response('', 404));
+        $request->session()->forget($key);
+
+        return response()->download($disk->path($path), 'rest_zahlungen_' . now()->format('Y-m-d_His') . '.csv', [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ])->deleteFileAfterSend();
+    }
+
     private function detectInvoiceNumber(string $text): ?string
     {
         $clean = strtoupper(preg_replace('/[\s\.\-]+/', '', $text));

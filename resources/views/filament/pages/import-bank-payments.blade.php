@@ -2,7 +2,13 @@
 
     @if(session('success_message'))
         <div class="my-8 p-8 bg-green-100 border-2 border-green-400 text-green-900 rounded-xl text-center text-lg font-semibold">
-            {!! session('success_message') !!}
+            {{ session('success_message') }}
+            @if(session('bank_payment_remainder_url'))
+                <a href="{{ session('bank_payment_remainder_url') }}" class="font-bold underline text-blue-600">Rest-CSV herunterladen</a>
+                ({{ session('bank_payment_remainder_count') }} Zeilen)
+            @else
+                Alles verarbeitet – kein Rest.
+            @endif
         </div>
     @endif
 

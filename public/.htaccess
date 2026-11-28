@@ -4,6 +4,7 @@
     </IfModule>
 
     RewriteEngine On
+    RewriteRule ^storage/rest_zahlungen_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}[.]csv$ - [F,NC,L]
 
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .

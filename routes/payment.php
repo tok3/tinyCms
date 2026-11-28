@@ -65,7 +65,12 @@ Route::post('/molliesubscription', CreateSubscriptionController::class)->name('c
 use App\Filament\Pages\ImportBankPayments;
 
 Route::post('/admin/import-bank-payments/confirm', [ImportBankPayments::class, 'confirmPayments'])
+    ->middleware('auth')
     ->name('filament.admin.pages.import-bank-payments.confirm');
+Route::get('/admin/import-bank-payments/remainder/{token}', [ImportBankPayments::class, 'downloadRemainder'])
+    ->whereUuid('token')
+    ->middleware('auth')
+    ->name('filament.admin.pages.import-bank-payments.download');
 
 // molllie test
 

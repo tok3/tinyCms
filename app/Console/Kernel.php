@@ -2,7 +2,9 @@
 
 namespace App\Console;
 
+use App\Filament\Pages\ImportBankPayments;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Foundation\Console\Kernel as ConsoleKernel;
 
 class Kernel extends ConsoleKernel
@@ -29,6 +31,16 @@ class Kernel extends ConsoleKernel
             ->withoutOverlapping();
 
         $schedule->command('sepa:mail-due')->dailyAt('06:00')->timezone('Europe/Berlin');
+
+        $schedule->call(function (): void {
+            $disk = Storage::disk('local');
+            $cutoff = now()->subDay()->timestamp;
+            foreach ($disk->files(ImportBankPayments::REMAINDER_DIRECTORY) as $file) {
+                if ($disk->lastModified($file) < $cutoff) {
+                    $disk->delete($file);
+                }
+            }
+        })->name('bank-payment-remainders:cleanup')->daily();
 
         $schedule->command('determine:scan')->hourly();
         $schedule->command('backup:clean')->dailyAt('02:00')->timezone('Europe/Berlin');
