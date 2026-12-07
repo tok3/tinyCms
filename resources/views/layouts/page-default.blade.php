@@ -20,7 +20,7 @@
 
     <!-- Main CSS -->
     {{--    <link href="{{ URL::asset('assets/css/theme.min.css')}}" rel="stylesheet">--}}
-    @if (! request()->routeIs('subscribe.confirm'))
+    @if (! request()->routeIs('subscribe.confirm', 'subscribe.delete'))
     <!-- Matomo -->
     <script>
 
@@ -59,7 +59,7 @@
     <!--<title>{{ isset(json_decode($page, true)['title']) ? json_decode($page, true)['title'] : '' }}</title>-->
 
 </head>
-@if (! request()->routeIs('subscribe.confirm'))
+@if (! request()->routeIs('subscribe.confirm', 'subscribe.delete'))
 <!-- Google tag (gtag.js) -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-EZW5W60BED"></script>
 <script>

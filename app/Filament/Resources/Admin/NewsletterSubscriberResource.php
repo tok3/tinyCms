@@ -6,6 +6,7 @@ use App\Filament\Resources\Admin\NewsletterSubscriberResource\Pages\ListNewslett
 use App\Filament\Resources\BaseResource;
 use App\Models\Subscriber;
 use Filament\Facades\Filament;
+use Filament\Tables\Actions\DeleteAction;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\TernaryFilter;
@@ -31,6 +32,11 @@ class NewsletterSubscriberResource extends BaseResource
             && Filament::auth()->user()?->isAdmin() === true;
     }
 
+    public static function canDelete(\Illuminate\Database\Eloquent\Model $record): bool
+    {
+        return static::canViewAny() && parent::canDelete($record);
+    }
+
     public static function table(Table $table): Table
     {
         return $table
@@ -48,6 +54,9 @@ class NewsletterSubscriberResource extends BaseResource
             ])
             ->filters([
                 TernaryFilter::make('activated_at')->label('Bestätigt')->nullable(),
+            ])
+            ->actions([
+                DeleteAction::make()->label('Löschen'),
             ])
             ->defaultSort('created_at', 'desc');
     }

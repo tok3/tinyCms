@@ -138,8 +138,31 @@ class NewsletterSubscriptionTest extends TestCase
         (new ListNewsletterSubscribers())->exportCsv()->sendContent();
         $csv = ob_get_clean();
         $this->assertStringContainsString($confirmed->email, $csv);
+        $this->assertStringContainsString('unsubscribe_url', $csv);
+        $this->assertStringContainsString(route('subscribe.delete', ['token' => $confirmed->unsubscribe_token]), $csv);
         $this->assertStringContainsString("'=formula", $csv);
         $this->assertStringNotContainsString($pending->email, $csv);
+
+        Livewire::test(ListNewsletterSubscribers::class)
+            ->callTableAction('delete', $confirmed);
+        $this->assertModelMissing($confirmed);
+    }
+
+    public function test_unsubscribe_requires_an_explicit_post(): void
+    {
+        $subscriber = Subscriber::create([
+            'company_id' => 1,
+            'email' => 'unsubscribe@permanent-provider.de',
+            'unsubscribe_token' => 'unsubscribe-test-token',
+            'activated_at' => now(),
+        ]);
+        $url = route('subscribe.delete', ['token' => $subscriber->unsubscribe_token]);
+
+        $this->get($url)->assertOk()->assertSee('Abmeldung bestätigen');
+        $this->assertModelExists($subscriber);
+        $this->post($url)->assertRedirect(route('subscribe.show', 1))
+            ->assertSessionHas('unsubscribe_success', true);
+        $this->assertModelMissing($subscriber);
     }
 
     private function user(bool $admin): User

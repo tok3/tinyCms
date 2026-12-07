@@ -108,6 +108,15 @@ class NewsletterSubscriptionController extends Controller
             : redirect()->route('subscribe.show', $company_id)->with('error', 'Dieser Bestätigungslink ist ungültig oder wurde bereits verwendet.');
     }
 
+    public function showUnsubscribe(string $token)
+    {
+        Subscriber::where('unsubscribe_token', $token)->firstOrFail();
+
+        return response()->view('subscribe.unsubscribe', compact('token'))
+            ->header('Referrer-Policy', 'no-referrer')
+            ->header('Cache-Control', 'no-store');
+    }
+
     public function unsubscribe(string $token)
     {
         $subscriber = Subscriber::where('unsubscribe_token', $token)->firstOrFail();

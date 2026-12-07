@@ -214,7 +214,8 @@ Route::post('sitemap/generate', [PageController::class, 'sitemap'])->name('sitem
 
 Route::get('/subscribe/{company_id}', [NewsletterSubscriptionController::class, 'showForm'])->name('subscribe.show');
 
-Route::get('/unsubscribe/{token}', [NewsletterSubscriptionController::class, 'unsubscribe'])->name('subscribe.delete');
+Route::get('/unsubscribe/{token}', [NewsletterSubscriptionController::class, 'showUnsubscribe'])->name('subscribe.delete');
+Route::post('/unsubscribe/{token}', [NewsletterSubscriptionController::class, 'unsubscribe'])->name('subscribe.delete.submit');
 
 Route::post('/subscribe/{company_id}', [NewsletterSubscriptionController::class, 'register'])->middleware('throttle:10,1')->name('subscribe.register');
 

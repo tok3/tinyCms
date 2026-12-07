@@ -32,7 +32,7 @@ class ListNewsletterSubscribers extends ListRecords
 
         return response()->streamDownload(function (): void {
             $output = fopen('php://output', 'w');
-            fputcsv($output, ['email', 'salutation', 'first_name', 'last_name', 'company', 'subscribed_at', 'confirmed_at'], ',', '"', '');
+            fputcsv($output, ['email', 'salutation', 'first_name', 'last_name', 'company', 'subscribed_at', 'confirmed_at', 'unsubscribe_url'], ',', '"', '');
 
             $subscribers = Subscriber::query()
                 ->whereNotNull('activated_at')
@@ -48,6 +48,7 @@ class ListNewsletterSubscribers extends ListRecords
                     $subscriber->company?->name,
                     $subscriber->created_at?->toIso8601String(),
                     $subscriber->activated_at->toIso8601String(),
+                    route('subscribe.delete', ['token' => $subscriber->unsubscribe_token]),
                 ]), ',', '"', '');
             }
 
