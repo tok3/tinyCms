@@ -2,154 +2,138 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
-use App\Models\Company;
-use App\Models\Subscriber;
 use App\Mail\ConfirmSubscription;
-use Illuminate\Support\Str;
-
-use App\Models\QRLog;
 use App\Models\Code;
+use App\Models\Company;
+use App\Models\QRLog;
+use App\Models\Subscriber;
+use App\Rules\PermanentEmailAddress;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
 class NewsletterSubscriptionController extends Controller
 {
-
-    /**
-     * Display the subscription form for a specific company.
-     *
-     * @param int $company_id The ID of the company.
-     * @return \Illuminate\View\View The view that displays the subscription form.
-     */
     public function showForm($company_id, Request $request)
     {
-        // Überprüfe, ob das Unternehmen existiert
-        if (is_numeric($company_id))
-        {
-            $company = Company::find($company_id);
-        }
-        else
-        {
-            $company = Company::where('slug', $company_id)->first();
+        $company = $this->resolveCompany($company_id);
+        $code = Code::where('company_id', $company->id)->where('type', 'newsletter.subscribe')->first();
 
-        }
-        if (!$company)
-        {
-            abort(404);
+        if ($code) {
+            QRLog::logAccess($company->id, $code->id, $code->type, $request->header('referer'), $_SERVER);
         }
 
-
-        // Find the code based on the company ID (assuming you have a way to find it)
-        $code = Code::where(['company_id'=> $company->id, 'type'=>'newsletter.subscribe'])->firstOrFail();
-
-                // Erfassen der QR-Logs
-                QRLog::logAccess(
-                    $company->id,
-                    $code->id,
-                    $code->type,
-                    $request->header('referer'),
-                    $_SERVER
-                );
-
-
-        return view('subscribe.subscribe')->with('company', $company);
+        return view('subscribe.subscribe', compact('company'));
     }
 
-    /**
-     * @param Request $request
-     * @return \Illuminate\Http\JsonResponse
-     */
-    public function storeGeolocation(Request $request)
-    {
-        $geoData = $request->only(['latitude', 'longitude']);
-        session(['geo_data' => $geoData]);
-        return response()->json(['status' => 'success']);
-    }
-    /**
-     * @param Request $request
-     * @param $company_id
-     * @return \Illuminate\Http\RedirectResponse
-     */
     public function register(Request $request, $company_id)
     {
-        // Überprüfe, ob das Unternehmen existiert
-        $company = Company::find($company_id);
-        if (!$company)
-        {
-            abort(404);
+        $company = $this->resolveCompany($company_id);
+        $redirect = redirect()->route('subscribe.show', $company->id);
+
+        if ($request->input('website') !== null && $request->input('website') !== '') {
+            return $redirect->with('info', true);
         }
 
-        $request->validate([
-            'email' => 'required|email',
-            // Weitere Validierungsregeln nach Bedarf
+        $data = $request->validate([
+            'email' => ['bail', 'required', 'string', 'email', 'max:254', app(PermanentEmailAddress::class)],
+            'salutation' => ['nullable', Rule::in(Subscriber::SALUTATIONS)],
+            'first_name' => ['nullable', 'string', 'max:100'],
+            'last_name' => ['nullable', 'string', 'max:100'],
+            'privacy' => ['accepted'],
+        ], [
+            'privacy.accepted' => 'Bitte stimme der Datenschutzerklärung zu.',
         ]);
 
-        $subscriber = Subscriber::create([
-            'first_name' => $request->first_name,
-            'last_name' => $request->last_name,
-            'email' => $request->email,
-            'company_id' => $request->company_id,
-            // Weitere Felder nach Bedarf
+        $subscriber = Subscriber::firstOrCreate([
+            'company_id' => $company->id,
+            'email' => Str::lower($data['email']),
+        ], [
+            'salutation' => $data['salutation'] ?? null,
+            'first_name' => $data['first_name'] ?? null,
+            'last_name' => $data['last_name'] ?? null,
+            'activation_code' => bin2hex(random_bytes(32)),
+            'unsubscribe_token' => bin2hex(random_bytes(32)),
         ]);
 
-        // Sende Bestätigungs-E-Mail
-        \Mail::to($subscriber->email)->send(new ConfirmSubscription($subscriber));
+        $limitKey = 'newsletter-confirmation:'.$subscriber->id;
 
-        return redirect()->back()->with('info', 'Bitte bestätige deine E-Mail-Adresse.');
+        try {
+            Cache::lock($limitKey.':send', 60)->get(function () use ($subscriber, $limitKey): void {
+                $subscriber = $subscriber->fresh();
+                if (! $subscriber || $subscriber->activated_at !== null || RateLimiter::tooManyAttempts($limitKey, 1)) {
+                    return;
+                }
+
+                Mail::to($subscriber->email)->send(new ConfirmSubscription($subscriber));
+                RateLimiter::hit($limitKey, 300);
+            });
+        } catch (TransportExceptionInterface $exception) {
+            report($exception);
+
+            return $redirect->withErrors(['email' => 'Die Bestätigungsmail konnte nicht versendet werden. Bitte versuche es erneut.'])
+                ->withInput($request->only(['email', 'salutation', 'first_name', 'last_name', 'privacy']));
+        }
+
+        return $redirect->with('info', true);
     }
 
-    /**
-     * Confirm the email address of a subscriber.
-     *
-     * @param Request $request The HTTP request object.
-     * @param int $company_id The ID of the company.
-     * @param string $token The activation token.
-     * @return \Illuminate\Http\RedirectResponse The redirect response.
-     */
-    public function confirm(Request $request, $company_id, $token)
+    public function showConfirmation($company_id, string $token)
     {
+        $subscriber = $this->pendingConfirmation($company_id, $token)->first();
 
-
-        // Überprüfe, ob das Unternehmen existiert
-        $company = Company::find($company_id);
-        if (!$company)
-        {
-            abort(404);
+        if (! $subscriber) {
+            return redirect()->route('subscribe.show', $company_id)->with('error', 'Dieser Bestätigungslink ist ungültig oder wurde bereits verwendet.');
         }
 
-        $subscriber = Subscriber::where('activation_code', $token)->where('company_id', $company_id)->first();
+        return response()->view('subscribe.confirm', ['subscriber' => $subscriber, 'token' => $token])
+            ->header('Referrer-Policy', 'no-referrer')
+            ->header('Cache-Control', 'no-store');
+    }
 
-        if (!$subscriber)
-        {
-            return redirect()->route('subscribe.show', $company_id)->with('error', 'Ungültiger Token.');
-        }
-
-        $subscriber->update([
-            'activation_code' => 'NULL',
+    public function confirm(Request $request, $company_id, string $token)
+    {
+        $confirmed = $this->pendingConfirmation($company_id, $token)->update([
+            'activation_code' => null,
             'activated_at' => now(),
             'activated_ip' => $request->ip(),
-            // Setze weitere Felder nach Bedarf
         ]);
 
-        return redirect()->route('subscribe.show', $company_id)->with('success', 'Deine E-Mail-Adresse wurde bestätigt.');
+        return $confirmed
+            ? redirect()->route('subscribe.show', $company_id)->with('success', true)
+            : redirect()->route('subscribe.show', $company_id)->with('error', 'Dieser Bestätigungslink ist ungültig oder wurde bereits verwendet.');
     }
 
-
-    public function unsubscribe(Subscriber $subscription, $_token)
+    public function unsubscribe(string $token)
     {
+        $subscriber = Subscriber::where('unsubscribe_token', $token)->firstOrFail();
+        $subscriber->delete();
 
+        return redirect()->route('subscribe.show', $subscriber->company_id)->with('unsubscribe_success', true);
+    }
 
-        $toDelete = $subscription->where('unsubscribe_token', $_token)->first();
+    private function pendingConfirmation($companyId, string $token)
+    {
+        return Subscriber::where('company_id', $companyId)
+            ->where('activation_code', $token)
+            ->whereNull('activated_at');
+    }
 
-        $company_id = $toDelete->company_id;
-        $toDelete->delete();
-        if ($toDelete == true)
-        {
-            return redirect()->route('subscribe.show', $company_id)->with('unsubscribe_success', '1');
-        }
-        else
-        {
-//            return redirect()->route('subscribe.show',0)->with('unsubscribe_success', '0');
-        }
+    private function resolveCompany($identifier): Company
+    {
+        $company = is_numeric($identifier)
+            ? Company::findOrFail($identifier)
+            : Company::where('slug', $identifier)->firstOrFail();
 
+        abort_unless($company->slug === 'camindu-gmbh' || Code::where([
+            'company_id' => $company->id,
+            'type' => 'newsletter.subscribe',
+        ])->exists(), 404);
+
+        return $company;
     }
 }

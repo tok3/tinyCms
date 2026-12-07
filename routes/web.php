@@ -213,13 +213,14 @@ Route::post('sitemap/generate', [PageController::class, 'sitemap'])->name('sitem
 // -----------------------------------------------
 
 Route::get('/subscribe/{company_id}', [NewsletterSubscriptionController::class, 'showForm'])->name('subscribe.show');
-Route::post('/store-geolocation', [NewsletterSubscriptionController::class, 'storeGeolocation']);
 
 Route::get('/unsubscribe/{token}', [NewsletterSubscriptionController::class, 'unsubscribe'])->name('subscribe.delete');
 
-Route::post('/subscribe/{company_id}', [NewsletterSubscriptionController::class, 'register'])->name('subscribe.register');
+Route::post('/subscribe/{company_id}', [NewsletterSubscriptionController::class, 'register'])->middleware('throttle:10,1')->name('subscribe.register');
 
-Route::get('/subscription/confirm/{company_id}/{token}', [NewsletterSubscriptionController::class, 'confirm'])->name('subscribe.confirm');
+Route::get('/subscription/confirm/{company_id}/{token}', [NewsletterSubscriptionController::class, 'showConfirmation'])->name('subscribe.confirm');
+Route::post('/subscription/confirm/{company_id}/{token}', [NewsletterSubscriptionController::class, 'confirm'])
+    ->middleware('throttle:15,1')->name('subscribe.confirm.submit');
 
 // testroute
 Route::get('/showPromo', [QrCodeController::class, 'show'])->name('testQrHelper');

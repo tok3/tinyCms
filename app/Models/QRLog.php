@@ -37,7 +37,6 @@ protected $table = 'qr_logs';
             'ip_address' => request()->ip(),
             'user_agent' => request()->header('User-Agent'),
             'referer' => $httpReferer,
-            'geolocation' => request()->session()->get('geo_data', []),
             'server_data' => $serverData,
         ]);
     }

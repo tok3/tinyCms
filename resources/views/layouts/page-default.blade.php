@@ -20,6 +20,7 @@
 
     <!-- Main CSS -->
     {{--    <link href="{{ URL::asset('assets/css/theme.min.css')}}" rel="stylesheet">--}}
+    @if (! request()->routeIs('subscribe.confirm'))
     <!-- Matomo -->
     <script>
 
@@ -36,6 +37,7 @@
         })();
     </script>
     <!-- End Matomo Code -->
+    @endif
 
 
     @vite(['resources/scss/theme.scss'])
@@ -45,7 +47,9 @@
 
 
 
-    @if(isset(json_decode($page, true)['title']))
+    @if (isset($title))
+        <title>{{ $title }}</title>
+    @elseif(isset(json_decode($page, true)['title']))
         <title>{{ json_decode($page, true)['title'] }}</title>
     @elseif(isset($pageinclucert['title']))
         <title>IncluCert PDF</title>
@@ -55,6 +59,7 @@
     <!--<title>{{ isset(json_decode($page, true)['title']) ? json_decode($page, true)['title'] : '' }}</title>-->
 
 </head>
+@if (! request()->routeIs('subscribe.confirm'))
 <!-- Google tag (gtag.js) -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-EZW5W60BED"></script>
 <script>
@@ -65,6 +70,7 @@
     gtag('config', 'G-EZW5W60BED');
 </script>
 <!-- \Google tag (gtag.js) -->
+@endif
 
 <body>
 <x-site-partials.headers.default-header navbarType="{{$navbarType}}"/>
