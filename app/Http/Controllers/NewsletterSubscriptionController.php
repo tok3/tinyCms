@@ -46,7 +46,7 @@ class NewsletterSubscriptionController extends Controller
             'last_name' => ['nullable', 'string', 'max:100'],
             'privacy' => ['accepted'],
         ], [
-            'privacy.accepted' => 'Bitte stimme der Datenschutzerklärung zu.',
+            'privacy.accepted' => 'Bitte bestätige, dass du den Newsletter von Aktion Barrierefrei per E-Mail erhalten möchtest.',
         ]);
 
         $subscriber = Subscriber::firstOrCreate([

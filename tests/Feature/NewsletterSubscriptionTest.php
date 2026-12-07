@@ -62,6 +62,10 @@ class NewsletterSubscriptionTest extends TestCase
         $this->get('/subscribe/camindu-gmbh')->assertOk()
             ->assertSee('newsletter-website')
             ->assertSee('Anrede (optional)')
+            ->assertSee('Ich möchte den Newsletter von Aktion Barrierefrei per E-Mail erhalten.')
+            ->assertSee('<a href="'.url('/privacy').'">Datenschutzerklärung</a>', false)
+            ->assertSee('name="privacy" value="1" required', false)
+            ->assertDontSee(url('/datenschutzerklaerung'), false)
             ->assertSee('<nav class="navbar', false)
             ->assertSee('<footer id="footer"', false)
             ->assertDontSee('navigator.geolocation', false);
@@ -105,7 +109,9 @@ class NewsletterSubscriptionTest extends TestCase
         $this->withExceptionHandling();
         $this->from('/subscribe/1')->post('/subscribe/1', $signup)->assertSessionHasErrors('email');
         $this->from('/subscribe/1')->post('/subscribe/1', ['email' => 'newsletter@permanent-provider.de'])
-            ->assertSessionHasErrors('privacy');
+            ->assertSessionHasErrors([
+                'privacy' => 'Bitte bestätige, dass du den Newsletter von Aktion Barrierefrei per E-Mail erhalten möchtest.',
+            ]);
 
         $this->assertDatabaseCount('subscribers', 0);
         Mail::assertNothingSent();

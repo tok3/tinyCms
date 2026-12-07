@@ -67,7 +67,8 @@
                         <div class="form-check mb-4">
                             <input type="checkbox" class="form-check-input" id="privacy" name="privacy" value="1" required @checked(old('privacy'))>
                             <label class="form-check-label" for="privacy">
-                                Ich stimme der <a href="{{ url('/datenschutzerklaerung') }}">Datenschutzerklärung</a> zu.
+                                Ich möchte den Newsletter von Aktion Barrierefrei per E-Mail erhalten. Ich kann mich jederzeit abmelden.
+                                Hinweise zur Datenverarbeitung findest du in der <a href="{{ url('/privacy') }}">Datenschutzerklärung</a>.
                             </label>
                         </div>
                         <button type="submit" class="btn btn-primary">Abonnieren</button>
