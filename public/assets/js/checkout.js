@@ -340,18 +340,6 @@ $(document).ready(function () {
 */
 
 //-----------
-    $('#upgrade').on('click', function(){
-        const compOk = validateCompData();
-        const privOk = validatePriv();
-
-        if (compOk && privOk) {
-            $('#checkout').submit();
-            sessionStorage.removeItem('couponCode');
-        }
-
-        return false; // Formular nur absenden, wenn beide true
-    });
-
     window.validatePriv = function () {
 
 

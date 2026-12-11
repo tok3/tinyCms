@@ -175,6 +175,10 @@
 
         <form action="{{ url('upgrade/' . $product->id) }}" method="GET" class="mt-4">
 
+            @if ($company)
+                <input type="hidden" name="company_id" value="{{ $company->getKey() }}">
+            @endif
+
             {{-- PRICES --}}
             @foreach ($product->prices as $price)
                 <label class="flex justify-between border rounded-lg px-3 py-2 mb-2 cursor-pointer">

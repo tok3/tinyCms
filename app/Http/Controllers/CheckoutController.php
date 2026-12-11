@@ -39,6 +39,18 @@ class CheckoutController extends MolliePaymentController
      */
     public function preparePayment(Request $request)
     {
+        $company = $this->checkoutCompany($request);
+        $agency = $company?->billing_via_agency ? $company->agency : null;
+
+        if ($company?->billing_via_agency) {
+            abort_unless($agency, 422, 'Für diesen Mandanten fehlt die abrechnende Agentur.');
+
+            $request->merge([
+                'company' => array_replace((array) $request->input('company'), ['email' => $agency->email]),
+                'pay_by_invoice' => 1,
+            ]);
+        }
+
         $request->validate([
             'rename_trial_slug' => ['sometimes', 'boolean'],
             'user.email' => [
@@ -57,7 +69,7 @@ class CheckoutController extends MolliePaymentController
             ],
         ]);
 
-        $checkoutUrl = $this->firstPayment($request);
+        $checkoutUrl = $this->firstPayment($request, $company);
 
 
         return redirect($checkoutUrl, 303);
@@ -70,7 +82,7 @@ class CheckoutController extends MolliePaymentController
      * @return \Mollie\Api\Resources\Payment
      * @throws \Mollie\Api\Exceptions\ApiException
      */
-    private function firstPayment(Request $request)
+    private function firstPayment(Request $request, ?Company $company)
     {
         $trialSlugChange = app(TrialCompanySlugService::class)->requestedChange($request);
 
@@ -91,15 +103,11 @@ class CheckoutController extends MolliePaymentController
         $couponCode = $request->input('coupon_code') ?? '0';
 
         $user = \Auth::user();
-        $company = $user?->companies()
-            ->when($request->input('company_id'), fn ($query, $id) => $query->whereKey($id))
-            ->first();
-        if ($user && $request->filled('company_id') && ! $company) {
-            abort(403, 'Kein Zugriff auf diesen Mandanten.');
+        if ($company?->billing_via_agency) {
+            // Der Mandant wird per Rechnung über seine Agentur abgerechnet.
+            $customerID = null;
         }
-
-
-        if ($company?->mollieCustomer)
+        elseif ($company?->mollieCustomer)
         {
 
             if ($request->input('company'))
@@ -136,6 +144,7 @@ class CheckoutController extends MolliePaymentController
 
                 // --- Company Update ---
                 $companyData = $request->input('company', []);
+                $company ??= $user?->companies()->first();
 
                 if ($company && !empty($companyData))
                 {
@@ -194,13 +203,7 @@ class CheckoutController extends MolliePaymentController
             if (auth()->check())
             {
 
-                if ($tenant = data_get(session('cached_user'), 'tenant'))
-                {
-                    \App\Helpers\CompanyHelper::setCurrentCompany($tenant);
-                }
-
-                $company ??= \App\Helpers\CompanyHelper::currentCompany() ?? auth()->user()->companies->first();
-
+                $company ??= $user->companies()->first();
 
                 if (!$company)
                 {
@@ -515,6 +518,33 @@ class CheckoutController extends MolliePaymentController
         $svc->sendInvoiceEmail();
     }
 
+    private function checkoutCompany(Request $request): ?Company
+    {
+        $user = $request->user();
+        $companyId = $request->input('company_id');
+
+        if ($companyId !== null) {
+            abort_unless($user, 403);
+            abort_unless(is_scalar($companyId) && ctype_digit((string) $companyId) && (int) $companyId > 0, 422);
+
+            $company = $user->companies()->whereKey((int) $companyId)->first();
+            abort_unless($company, 403);
+
+            return $company;
+        }
+
+        if (! $user) {
+            return null;
+        }
+
+        // Ältere Einstiege ohne explizite Mandanten-ID bleiben nutzbar.
+        $currentCompany = CompanyHelper::currentCompany();
+
+        return $currentCompany && $user->canAccessTenant($currentCompany)
+            ? $currentCompany
+            : $user->companies()->first();
+    }
+
     private function resolveAgencyDiscountCompany(?\App\Models\Company $company): ?\App\Models\Company
     {
         if (! $company) {
@@ -583,7 +613,7 @@ class CheckoutController extends MolliePaymentController
         session()->put('selectedProductSelection', "{$product->id}:{$interval}");
 
         $user = $request->user();
-        $company = CompanyHelper::currentCompany();
+        $company = $this->checkoutCompany($request);
 
         $cachedUser = [
             'name' => $user?->name,
